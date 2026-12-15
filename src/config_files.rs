@@ -154,7 +154,7 @@ pub(crate) fn read_config_file(
         }
 
         let config_name = config_kind.name();
-        if engine_state.is_mcp || engine_state.is_dap {
+        if should_log_scaffold_to_stderr(engine_state) {
             eprintln!(
                 "{} file created at: {}",
                 config_name,
@@ -360,5 +360,31 @@ pub(crate) fn setup_config(
             "A panic occurred while reading configuration files, using default configuration."
         );
         engine_state.set_config(Config::default())
+    }
+}
+
+fn should_log_scaffold_to_stderr(engine_state: &EngineState) -> bool {
+    engine_state.is_mcp || engine_state.is_dap || engine_state.is_lsp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stdio_protocol_modes_log_scaffold_to_stderr() {
+        let mut engine_state = EngineState::new();
+        assert!(!should_log_scaffold_to_stderr(&engine_state));
+
+        engine_state.is_lsp = true;
+        assert!(should_log_scaffold_to_stderr(&engine_state));
+
+        engine_state.is_lsp = false;
+        engine_state.is_mcp = true;
+        assert!(should_log_scaffold_to_stderr(&engine_state));
+
+        engine_state.is_mcp = false;
+        engine_state.is_dap = true;
+        assert!(should_log_scaffold_to_stderr(&engine_state));
     }
 }
