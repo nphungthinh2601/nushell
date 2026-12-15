@@ -484,4 +484,48 @@ mod test {
             "item 1 enabled=#true\n"
         );
     }
+
+    #[test]
+    fn pipeline_jik_preserves_plain_value_type_records() {
+        let span = Span::test_data();
+
+        // Plain nested record with `value` and `type` must not be corrupted into a typed scalar.
+        let nested = eval_kdl(
+            r#"{item: {value: 1024, type: "filesize"}} | to kdl | from kdl --format jik | $in"#,
+        );
+        assert_eq!(
+            nested,
+            Value::test_record(record! {
+                "item" => Value::test_record(record! {
+                    "value" => Value::int(1024, span),
+                    "type" => Value::string("filesize", span),
+                }),
+            })
+        );
+
+        // Plain record whose `value` is a list must serialize as a child node instead of failing.
+        let nested_list = eval_kdl(
+            r#"{item: {value: [1, 2], type: "list"}} | to kdl | from kdl --format jik | $in"#,
+        );
+        assert_eq!(
+            nested_list,
+            Value::test_record(record! {
+                "item" => Value::test_record(record! {
+                    "value" => Value::test_list(vec![Value::int(1, span), Value::int(2, span)]),
+                    "type" => Value::string("list", span),
+                }),
+            })
+        );
+
+        // List element shaped like `{value, type}` must round-trip in JiK rather than emitting an unknown type annotation.
+        let in_list =
+            eval_kdl(r#"[{value: 42, type: "custom"}] | to kdl | from kdl --format jik | $in"#);
+        assert_eq!(
+            in_list,
+            Value::test_list(vec![Value::test_record(record! {
+                "value" => Value::int(42, span),
+                "type" => Value::string("custom", span),
+            })])
+        );
+    }
 }
