@@ -39,8 +39,25 @@ impl Command for MatrixGetRow {
         input: PipelineData,
     ) -> Result<PipelineData, ShellError> {
         let head = call.head;
-        let index: usize = call.req::<i64>(engine_state, stack, 0)? as usize;
+        let raw_index: i64 = call.req(engine_state, stack, 0)?;
+        let index = usize::try_from(raw_index).map_err(|_| {
+            ShellError::Generic(nu_protocol::shell_error::generic::GenericError::new(
+                "Index out of bounds",
+                format!("row index {raw_index} must be non-negative"),
+                head,
+            ))
+        })?;
         let matrix = MatrixValue::from_value(&input.into_value(head)?)?;
+
+        if matrix.array.ndim() == 0 {
+            return Err(ShellError::Generic(
+                nu_protocol::shell_error::generic::GenericError::new(
+                    "Invalid dimensions",
+                    "get-row requires at least a 1D matrix, got 0 dimensions",
+                    head,
+                ),
+            ));
+        }
 
         if index >= matrix.array.shape()[0] {
             return Err(ShellError::Generic(
@@ -80,9 +97,24 @@ impl Command for MatrixGetRow {
 #[cfg(test)]
 mod test {
     use super::*;
+    use nu_test_support::TestResultExt;
 
     #[test]
     fn test_examples() -> nu_test_support::Result {
         nu_test_support::test().examples(MatrixGetRow)
+    }
+
+    #[test]
+    fn get_row_rejects_0d_matrix_and_negative_index() -> nu_test_support::Result {
+        let err = nu_test_support::test()
+            .run("matrix zeros 3 | matrix sum --axis 0 | matrix get-row 0")
+            .expect_shell_error()?;
+        assert!(err.to_string().contains("Invalid dimensions"));
+
+        let err = nu_test_support::test()
+            .run("matrix zeros 2 2 | matrix get-row (-1)")
+            .expect_shell_error()?;
+        assert!(err.to_string().contains("Index out of bounds"));
+        Ok(())
     }
 }
