@@ -120,27 +120,29 @@ fn is_termux() -> bool {
 }
 
 fn expand_tilde_with_another_user_home(path: &Path) -> PathBuf {
-    match path.to_str() {
-        Some(file_path) => {
-            let mut file = file_path.to_string();
-            match file_path.find(['/', '\\']) {
-                None => {
-                    file.remove(0);
-                    user_home_dir(&file)
-                }
-                Some(i) => {
-                    let (pre_name, rest_of_path) = file.split_at(i);
-                    let mut name = pre_name.to_string();
-                    let mut rest_path = rest_of_path.to_string();
-                    rest_path.remove(0);
-                    name.remove(0);
-                    let mut path = user_home_dir(&name);
-                    path.push(Path::new(&rest_path));
-                    path
-                }
+    let Some(file_path) = path.to_str() else {
+        return path.to_path_buf();
+    };
+    let Some(without_tilde) = file_path.strip_prefix('~') else {
+        return path.to_path_buf();
+    };
+
+    match without_tilde.find(['/', '\\']) {
+        None => user_home_dir(without_tilde),
+        Some(i) => {
+            let name = &without_tilde[..i];
+            let rest = without_tilde[i..].trim_start_matches(['/', '\\']);
+            let rest_path = Path::new(rest);
+            if matches!(
+                rest_path.components().next(),
+                Some(std::path::Component::Prefix(_) | std::path::Component::RootDir)
+            ) {
+                return path.to_path_buf();
             }
+            let mut home = user_home_dir(name);
+            home.push(rest_path);
+            home
         }
-        None => path.to_path_buf(),
     }
 }
 
@@ -198,6 +200,30 @@ mod tests {
         let expected = format!("{FALLBACK_USER_HOME_BASE_DIR}/someone/test/");
 
         assert_eq!(expand_tilde(Path::new(s)), PathBuf::from(expected));
+    }
+
+    #[test]
+    fn string_with_tilde_other_user_repeated_separators() {
+        let expected =
+            PathBuf::from_iter([FALLBACK_USER_HOME_BASE_DIR, "someone", "etc", "passwd"]);
+
+        assert_eq!(expand_tilde(Path::new("~someone//etc/passwd")), expected);
+        assert_eq!(expand_tilde(Path::new("~someone///etc/passwd")), expected);
+        assert_eq!(
+            expand_tilde(Path::new("~someone//")),
+            PathBuf::from(format!("{FALLBACK_USER_HOME_BASE_DIR}/someone/"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn string_with_tilde_other_user_windows_separators_and_drive() {
+        let expected = PathBuf::from_iter([FALLBACK_USER_HOME_BASE_DIR, "someone", "Windows"]);
+        assert_eq!(expand_tilde(Path::new("~someone\\\\Windows")), expected);
+        assert_eq!(
+            expand_tilde(Path::new("~someone/C:\\Windows")),
+            PathBuf::from("~someone/C:\\Windows")
+        );
     }
 
     #[test]
