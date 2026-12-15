@@ -17,6 +17,13 @@ enum Id {
     Value(FlatShape),
 }
 
+fn relative_span_json(span: Span, offset: usize) -> JsonValue {
+    json!({
+        "start": span.start.saturating_sub(offset),
+        "end": span.end.saturating_sub(offset),
+    })
+}
+
 fn find_id(
     working_set: &mut StateWorkingSet,
     file_path: &str,
@@ -31,7 +38,7 @@ fn find_id(
     let flattened = flatten_block(working_set, &block);
 
     if let Ok(location) = location.as_int() {
-        let location = location as usize + offset;
+        let location = usize::try_from(location).ok()?.checked_add(offset)?;
         for item in flattened {
             if location >= item.0.start && location < item.0.end {
                 match &item.1 {
@@ -95,7 +102,7 @@ pub fn check(
     })?;
 
     let max_errors = if let Ok(max_errors) = max_errors.as_int() {
-        max_errors as usize
+        max_errors.max(0) as usize
     } else {
         100
     };
@@ -110,9 +117,7 @@ pub fn check(
             // eprintln!("Too many errors, stopping here. idx: {idx} max_errors: {max_errors}");
             break;
         }
-        let mut span = err.one_line_span();
-        span.start -= offset;
-        span.end -= offset;
+        let span = err.one_line_span();
 
         let msg = err.one_line_message();
 
@@ -122,10 +127,7 @@ pub fn check(
                 "type": "diagnostic",
                 "severity": "Error",
                 "message": msg,
-                "span": {
-                    "start": span.start,
-                    "end": span.end
-                }
+                "span": relative_span_json(span, offset)
             })
         );
     }
@@ -140,10 +142,7 @@ pub fn check(
                 json!({
                     "type": "hint",
                     "typename": var.ty.to_string(),
-                    "position": {
-                        "start": flat.0.start - offset,
-                        "end": flat.0.end - offset
-                    }
+                    "position": relative_span_json(flat.0, offset)
                 })
             );
         }
@@ -171,8 +170,8 @@ pub fn goto_def(engine_state: &mut EngineState, file_path: &str, location: &Valu
                                 json!(
                                     {
                                         "file": &*file.name,
-                                        "start": span.start - file.covered_span.start,
-                                        "end": span.end - file.covered_span.start,
+                                        "start": span.start.saturating_sub(file.covered_span.start),
+                                        "end": span.end.saturating_sub(file.covered_span.start),
                                     }
                                 )
                             );
@@ -191,8 +190,8 @@ pub fn goto_def(engine_state: &mut EngineState, file_path: &str, location: &Valu
                         json!(
                             {
                                 "file": &*file.name,
-                                "start": var.declaration_span.start - file.covered_span.start,
-                                "end": var.declaration_span.end - file.covered_span.start,
+                                "start": var.declaration_span.start.saturating_sub(file.covered_span.start),
+                                "end": var.declaration_span.end.saturating_sub(file.covered_span.start),
                             }
                         )
                     );
@@ -382,10 +381,7 @@ pub fn hover(engine_state: &mut EngineState, file_path: &str, location: &Value) 
                 "{}",
                 json!({
                     "hover": description,
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             );
         }
@@ -396,10 +392,7 @@ pub fn hover(engine_state: &mut EngineState, file_path: &str, location: &Value) 
                 "{}",
                 json!({
                     "hover": format!("{}{}", if var.mutable { "mutable " } else { "" }, var.ty),
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             );
         }
@@ -408,220 +401,154 @@ pub fn hover(engine_state: &mut EngineState, file_path: &str, location: &Value) 
                 "{}",
                 json!({
                     "hover": "binary",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Bool => println!(
                 "{}",
                 json!({
                     "hover": "bool",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::DateTime => println!(
                 "{}",
                 json!({
                     "hover": "datetime",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::External(alias_span) => println!(
                 "{}",
                 json!({
                     "hover": "external",
-                    "span": {
-                        "start": alias_span.start - offset,
-                        "end": alias_span.end - offset
-                    }
+                    "span": relative_span_json(*alias_span, offset)
                 })
             ),
             FlatShape::ExternalArg => println!(
                 "{}",
                 json!({
                     "hover": "external arg",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Flag => println!(
                 "{}",
                 json!({
                     "hover": "flag",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Block => println!(
                 "{}",
                 json!({
                     "hover": "block",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Directory => println!(
                 "{}",
                 json!({
                     "hover": "directory",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Filepath => println!(
                 "{}",
                 json!({
                     "hover": "file path",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Float => println!(
                 "{}",
                 json!({
                     "hover": "float",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::GlobPattern => println!(
                 "{}",
                 json!({
                     "hover": "glob pattern",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Int => println!(
                 "{}",
                 json!({
                     "hover": "int",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Keyword => println!(
                 "{}",
                 json!({
                     "hover": "keyword",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::List => println!(
                 "{}",
                 json!({
                     "hover": "list",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::MatchPattern => println!(
                 "{}",
                 json!({
                     "hover": "match-pattern",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Nothing => println!(
                 "{}",
                 json!({
                     "hover": "nothing",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Range => println!(
                 "{}",
                 json!({
                     "hover": "range",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Record => println!(
                 "{}",
                 json!({
                     "hover": "record",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::String => println!(
                 "{}",
                 json!({
                     "hover": "string",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::RawString => println!(
                 "{}",
                 json!({
                     "hover": "raw-string",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::StringInterpolation => println!(
                 "{}",
                 json!({
                     "hover": "string interpolation",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             FlatShape::Table => println!(
                 "{}",
                 json!({
                     "hover": "table",
-                    "span": {
-                        "start": span.start - offset,
-                        "end": span.end - offset
-                    }
+                    "span": relative_span_json(span, offset)
                 })
             ),
             _ => {}
@@ -704,5 +631,68 @@ fn json_merge(a: &mut JsonValue, b: &JsonValue) {
         (a, b) => {
             *a = b.clone();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_id_rejects_negative_and_overflowing_locations() {
+        let mut engine_state = EngineState::new();
+        // Seed a prior file so the next file has a non-zero span offset.
+        let delta = {
+            let mut working_set = StateWorkingSet::new(&engine_state);
+            let _ = working_set.add_file("seed.nu", b"let seed = 1\n");
+            working_set.render()
+        };
+        engine_state.merge_delta(delta).expect("merge delta");
+
+        let mut working_set = StateWorkingSet::new(&engine_state);
+        let source = b"let x = 42\n";
+
+        assert!(find_id(&mut working_set, "test.nu", source, &Value::test_int(-1)).is_none());
+        assert!(
+            find_id(
+                &mut working_set,
+                "test.nu",
+                source,
+                &Value::test_int(i64::MAX)
+            )
+            .is_none()
+        );
+        assert!(find_id(&mut working_set, "test.nu", source, &Value::test_int(4)).is_some());
+    }
+
+    #[test]
+    fn relative_span_json_saturates_underflow() {
+        assert_eq!(
+            relative_span_json(Span::unknown(), 100),
+            json!({ "start": 0, "end": 0 })
+        );
+        assert_eq!(
+            relative_span_json(Span::new(105, 110), 100),
+            json!({ "start": 5, "end": 10 })
+        );
+    }
+
+    #[test]
+    fn check_handles_negative_max_errors_and_nonzero_offset() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let file_path = temp_dir.path().join("bad.nu");
+        std::fs::write(&file_path, "let x = (\n").expect("write script");
+
+        let mut engine_state = EngineState::new();
+        let delta = {
+            let mut working_set = StateWorkingSet::new(&engine_state);
+            let _ = working_set.add_file("seed.nu", b"let seed = 1\n");
+            working_set.render()
+        };
+        engine_state.merge_delta(delta).expect("merge delta");
+
+        let path_str = file_path.to_string_lossy();
+        assert!(check(&mut engine_state, &path_str, &Value::test_int(-1)).is_ok());
+        assert!(check(&mut engine_state, &path_str, &Value::test_int(10)).is_ok());
     }
 }
